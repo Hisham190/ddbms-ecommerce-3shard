@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DDBMS E-Commerce Dashboard (3-Shard)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; line-height: 1.5; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; font-weight: 600; }
+    .up { background: rgba(16, 185, 129, 0.15); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .down { background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.4); }
+    .shard-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: #0f172a; border-radius: 6px; margin-bottom: 8px; font-size: 0.88rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 8px 0 4px; }
+    input, select { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem; }
+    button { margin-top: 12px; padding: 9px 14px; border: none; border-radius: 6px; background: var(--primary); color: white; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    button:hover { background: var(--primary-hover); }
+    .btn-secondary { background: #475569; }
+    .btn-secondary:hover { background: #334155; }
+    pre { background: #020617; border: 1px solid var(--border); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; color: #a5f3fc; max-height: 220px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .kpi { background: #0f172a; padding: 10px; border-radius: 8px; text-align: center; }
+    .kpi-val { font-size: 1.25rem; font-weight: 700; color: var(--primary); }
+    .kpi-lbl { font-size: 0.75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>DDBMS E-Commerce Control Panel</h1>
+        <div class="subtitle">Hash Sharding (MD5 mod N) • Full Replication • Scatter-Gather • Two-Phase Commit (2PC)</div>
+      </div>
+      <button onclick="loadStats()">Refresh Cluster</button>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Status Node & Distribusi Data <span id="shardCountBadge" class="badge up">Loading...</span></h2>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-val" id="kpiCust">-</div><div class="kpi-lbl">Total Pelanggan</div></div>
+          <div class="kpi"><div class="kpi-val" id="kpiBal">-</div><div class="kpi-lbl">Total Saldo</div></div>
+          <div class="kpi"><div class="kpi-val" id="kpiOrd">-</div><div class="kpi-lbl">Total Pesanan</div></div>
+        </div>
+        <div id="shardList">Memuat status shard...</div>
+      </div>
+
+      <div class="card">
+        <h2>Single-Shard Lookup (Shard Key)</h2>
+        <label for="lookupId">Customer ID (misal: 7)</label>
+        <input type="number" id="lookupId" value="7" min="1" />
+        <button onclick="lookupCustomer()">Cari Customer</button>
+        <button class="btn-secondary" onclick="fetchAllCustomers()">Scatter-Gather (/customers)</button>
+        <pre id="lookupOut">Hasil query akan muncul di sini...</pre>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Transfer Saldo Lintas Shard (2PC)</h2>
+        <label for="fromId">Dari Customer ID</label>
+        <input type="number" id="fromId" value="1" min="1" />
+        <label for="toId">Ke Customer ID</label>
+        <input type="number" id="toId" value="2" min="1" />
+        <label for="amount">Nominal (Rp)</label>
+        <input type="number" id="amount" value="250" min="1" />
+        <button onclick="doTransfer()">Eksekusi Transfer (2PC)</button>
+        <pre id="transferOut">Menunggu transaksi...</pre>
+      </div>
+
+      <div class="card">
+        <h2>Produk (Replikasi Penuh + Failover)</h2>
+        <button onclick="loadProducts()">Muat Produk (Random Replica)</button>
+        <label for="ordCust">Customer ID</label>
+        <input type="number" id="ordCust" value="7" min="1" />
+        <label for="ordProd">Product ID</label>
+        <input type="number" id="ordProd" value="1" min="1" />
+        <label for="ordQty">Qty</label>
+        <input type="number" id="ordQty" value="1" min="1" />
+        <button onclick="createOrder()">Buat Pesanan (Local JOIN)</button>
+        <pre id="productOut">Klik Muat Produk untuk melihat replika yang melayani...</pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function loadStats() {
+      const res = await fetch('/stats');
+      const data = await res.json();
+      document.getElementById('shardCountBadge').textContent = `${data.shard_count} Shard Aktif`;
+      document.getElementById('kpiCust').textContent = data.total_customers;
+      document.getElementById('kpiBal').textContent = data.total_balance.toLocaleString('id-ID');
+      document.getElementById('kpiOrd').textContent = data.total_orders;
+
+      const list = document.getElementById('shardList');
+      list.innerHTML = data.per_shard.map(s => `
+        <div class="shard-row">
+          <div>
+            <strong>Shard ${s.shard}</strong> (:${s.port})<br/>
+            <span style="color:#94a3b8;font-size:0.8rem">
+              ${s.status === 'UP' ? `${s.customers} cust | Saldo: ${s.total_balance.toLocaleString('id-ID')} | Orders: ${s.orders}` : s.error}
+            </span>
+          </div>
+          <span class="badge ${s.status === 'UP' ? 'up' : 'down'}">${s.status}</span>
+        </div>
+      `).join('');
+    }
+
+    async function lookupCustomer() {
+      const id = document.getElementById('lookupId').value;
+      const res = await fetch(`/customers/${id}`);
+      const data = await res.json();
+      document.getElementById('lookupOut').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function fetchAllCustomers() {
+      const res = await fetch('/customers');
+      const data = await res.json();
+      document.getElementById('lookupOut').textContent = JSON.stringify({
+        status: res.status,
+        total: data.total,
+        partial: data.partial,
+        failed_shards: data.failed_shards,
+        sample_first_5: (data.data || []).slice(0, 5)
+      }, null, 2);
+    }
+
+    async function doTransfer() {
+      const from = Number(document.getElementById('fromId').value);
+      const to = Number(document.getElementById('toId').value);
+      const amount = Number(document.getElementById('amount').value);
+      const res = await fetch('/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from, to, amount })
+      });
+      const data = await res.json();
+      document.getElementById('transferOut').textContent = JSON.stringify(data, null, 2);
+      loadStats();
+    }
+
+    async function loadProducts() {
+      const res = await fetch('/products');
+      const data = await res.json();
+      document.getElementById('productOut').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function createOrder() {
+      const customer_id = Number(document.getElementById('ordCust').value);
+      const product_id = Number(document.getElementById('ordProd').value);
+      const qty = Number(document.getElementById('ordQty').value);
+      const res = await fetch('/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer_id, product_id, qty })
+      });
+      const data = await res.json();
+      document.getElementById('productOut').textContent = JSON.stringify(data, null, 2);
+      loadStats();
+    }
+
+    loadStats();
+  </script>
+</body>
+</html>
